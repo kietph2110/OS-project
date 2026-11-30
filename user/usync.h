@@ -36,4 +36,13 @@ void sem_init(sem_t *s, int initial);
 void sem_wait(sem_t *s);
 void sem_post(sem_t *s);
 
+typedef struct {
+  int seq;
+} cond_t;
+
+void cond_init(cond_t *cv);
+void cond_wait(cond_t *cv, mutex_t *m);
+void cond_signal(cond_t *cv);
+void cond_broadcast(cond_t *cv);
+
 #endif

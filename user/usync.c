@@ -1,4 +1,5 @@
 #include "kernel/types.h"
+#include "kernel/param.h"
 #include "user/user.h"
 #include "user/usync.h"
 
@@ -134,4 +135,34 @@ sem_post(sem_t *s)
   // decides which waiter has received a permit.
   if (wake)
     futex_wake(&s->sequence, 64);
+}
+
+void
+cond_init(cond_t *cv)
+{
+  __atomic_store_n(&cv->seq, 0, __ATOMIC_RELAXED);
+}
+
+// The caller holds m and rechecks its predicate after this call.
+void
+cond_wait(cond_t *cv, mutex_t *m)
+{
+  int expected = __atomic_load_n(&cv->seq, __ATOMIC_ACQUIRE);
+  mutex_unlock(m);
+  futex_wait(&cv->seq, expected);
+  mutex_lock(m);
+}
+
+void
+cond_signal(cond_t *cv)
+{
+  __atomic_add_fetch(&cv->seq, 1, __ATOMIC_RELEASE);
+  futex_wake(&cv->seq, 1);
+}
+
+void
+cond_broadcast(cond_t *cv)
+{
+  __atomic_add_fetch(&cv->seq, 1, __ATOMIC_RELEASE);
+  futex_wake(&cv->seq, NPROC);
 }
