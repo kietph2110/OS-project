@@ -53,6 +53,11 @@ pingpong(void)
   wait(0);
   t1 = uptime();
 
+  // The child makes the last move, so the turn ends back at 0.
+  if (sh->turn != 0) {
+    printf("futexbench: pingpong ended with turn %d\n", sh->turn);
+    exit(1);
+  }
   printf("pingpong: %d round trips in %d ticks\n", ROUNDS, t1 - t0);
 }
 
@@ -110,20 +115,36 @@ counter(int kind, int nproc)
     wait(0);
   t1 = uptime();
 
+  if (sh->counter != nproc * LOOPS) {
+    printf("futexbench: counter is %d, expected %d\n", sh->counter,
+           nproc * LOOPS);
+    exit(1);
+  }
   return t1 - t0;
+}
+
+// Operations per tick. A run shorter than one tick counts as one tick.
+static int
+rate(int nproc, int ticks)
+{
+  if (ticks < 1)
+    ticks = 1;
+  return nproc * LOOPS / ticks;
 }
 
 static void
 locks(void)
 {
   int n[] = {1, 2, 4};
+  char *name[] = {"mutex", "spinlock", "sem"};
 
-  printf("nproc  mutex  spinlock  sem  (ticks for %d ops each)\n", LOOPS);
+  printf("%d increments per process\n", LOOPS);
   for (int i = 0; i < 3; i++) {
-    int tm = counter(USE_MUTEX, n[i]);
-    int ts = counter(USE_SPIN, n[i]);
-    int tsem = counter(USE_SEM, n[i]);
-    printf("%d      %d      %d         %d\n", n[i], tm, ts, tsem);
+    for (int kind = USE_MUTEX; kind <= USE_SEM; kind++) {
+      int t = counter(kind, n[i]);
+      printf("%s nproc=%d ticks=%d ops/tick=%d\n", name[kind], n[i], t,
+             rate(n[i], t));
+    }
   }
 }
 
@@ -138,5 +159,6 @@ main(void)
 
   pingpong();
   locks();
+  printf("futexbench: OK\n");
   exit(0);
 }
