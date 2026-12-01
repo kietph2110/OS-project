@@ -157,6 +157,7 @@ UPROGS=\
         $U/_mutexcounter\
         $U/_semaphoretest\
 	$U/_condtest\
+	$U/_futexbench\
 	$U/_projecttests\
 
 fs.img: mkfs/mkfs README $(UPROGS)
