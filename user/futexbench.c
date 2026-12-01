@@ -6,9 +6,16 @@
 // with uptime(), so the unit is a timer tick (about 0.1 s).
 
 #define ROUNDS 1000
+#define LOOPS  5000
+
+#define USE_MUTEX 0
+#define USE_SPIN  1
 
 struct shared {
   int turn;
+  mutex_t m;
+  uspinlock_t spin;
+  int counter;
 };
 
 static struct shared *sh;
@@ -47,6 +54,71 @@ pingpong(void)
   printf("pingpong: %d round trips in %d ticks\n", ROUNDS, t1 - t0);
 }
 
+static void
+lock(int kind)
+{
+  if (kind == USE_MUTEX)
+    mutex_lock(&sh->m);
+  else
+    uspin_lock(&sh->spin);
+}
+
+static void
+unlock(int kind)
+{
+  if (kind == USE_MUTEX)
+    mutex_unlock(&sh->m);
+  else
+    uspin_unlock(&sh->spin);
+}
+
+// nproc processes each add LOOPS to a shared counter under the lock.
+// Returns the number of ticks it took.
+static int
+counter(int kind, int nproc)
+{
+  int t0, t1;
+
+  mutex_init(&sh->m);
+  uspin_init(&sh->spin);
+  sh->counter = 0;
+
+  t0 = uptime();
+  for (int i = 0; i < nproc; i++) {
+    int pid = fork();
+    if (pid < 0) {
+      printf("futexbench: fork failed\n");
+      exit(1);
+    }
+    if (pid == 0) {
+      for (int j = 0; j < LOOPS; j++) {
+        lock(kind);
+        sh->counter++;
+        unlock(kind);
+      }
+      exit(0);
+    }
+  }
+  for (int i = 0; i < nproc; i++)
+    wait(0);
+  t1 = uptime();
+
+  return t1 - t0;
+}
+
+static void
+locks(void)
+{
+  int n[] = {1, 2, 4};
+
+  printf("nproc  mutex  spinlock  (ticks for %d ops each)\n", LOOPS);
+  for (int i = 0; i < 3; i++) {
+    int tm = counter(USE_MUTEX, n[i]);
+    int ts = counter(USE_SPIN, n[i]);
+    printf("%d      %d      %d\n", n[i], tm, ts);
+  }
+}
+
 int
 main(void)
 {
@@ -57,5 +129,6 @@ main(void)
   }
 
   pingpong();
+  locks();
   exit(0);
 }
