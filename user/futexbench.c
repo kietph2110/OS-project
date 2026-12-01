@@ -10,11 +10,13 @@
 
 #define USE_MUTEX 0
 #define USE_SPIN  1
+#define USE_SEM   2
 
 struct shared {
   int turn;
   mutex_t m;
   uspinlock_t spin;
+  sem_t sem;
   int counter;
 };
 
@@ -59,8 +61,10 @@ lock(int kind)
 {
   if (kind == USE_MUTEX)
     mutex_lock(&sh->m);
-  else
+  else if (kind == USE_SPIN)
     uspin_lock(&sh->spin);
+  else
+    sem_wait(&sh->sem);
 }
 
 static void
@@ -68,8 +72,10 @@ unlock(int kind)
 {
   if (kind == USE_MUTEX)
     mutex_unlock(&sh->m);
-  else
+  else if (kind == USE_SPIN)
     uspin_unlock(&sh->spin);
+  else
+    sem_post(&sh->sem);
 }
 
 // nproc processes each add LOOPS to a shared counter under the lock.
@@ -81,6 +87,7 @@ counter(int kind, int nproc)
 
   mutex_init(&sh->m);
   uspin_init(&sh->spin);
+  sem_init(&sh->sem, 1);
   sh->counter = 0;
 
   t0 = uptime();
@@ -111,11 +118,12 @@ locks(void)
 {
   int n[] = {1, 2, 4};
 
-  printf("nproc  mutex  spinlock  (ticks for %d ops each)\n", LOOPS);
+  printf("nproc  mutex  spinlock  sem  (ticks for %d ops each)\n", LOOPS);
   for (int i = 0; i < 3; i++) {
     int tm = counter(USE_MUTEX, n[i]);
     int ts = counter(USE_SPIN, n[i]);
-    printf("%d      %d      %d\n", n[i], tm, ts);
+    int tsem = counter(USE_SEM, n[i]);
+    printf("%d      %d      %d         %d\n", n[i], tm, ts, tsem);
   }
 }
 
