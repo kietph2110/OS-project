@@ -153,6 +153,7 @@ UPROGS=\
 	$U/_sync\
 	$U/_futexstub\
 	$U/_shmtest\
+	$U/_usyncleak\
         $U/_usynctest\
         $U/_mutexcounter\
         $U/_semaphoretest\
