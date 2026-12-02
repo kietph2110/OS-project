@@ -8,7 +8,7 @@
 # ./test-xv6.py crash  (runs the crash tests)
 # ./test-xv6.py log (runs the log crash test)
 
-import argparse, os, inspect, re, signal, subprocess, sys, time
+import argparse, os, inspect, random, re, signal, subprocess, sys, time
 from subprocess import run
 
 sys.stdout.reconfigure(line_buffering=True)
@@ -124,6 +124,17 @@ class QEMU(object):
                 print(line)
         self.reported = end
 
+    # Wait until a line matches, but return False on timeout instead of
+    # failing the whole test.
+    def wait(self, regexp, timeout):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            time.sleep(0.2)
+            self.read()
+            if self.match(regexp, exit=False):
+                return True
+        return False
+
     def monitor(self, *regexps, progress="", timeout):
         deadline = time.time() + timeout
         while True:
@@ -137,17 +148,24 @@ class QEMU(object):
             if self.match(*regexps, exit=False):
                 return
 
+# The crash has to hit xv6 while logstress is still committing
+# transactions.  A fixed delay from starting qemu does not work well:
+# on a slow machine xv6 has barely booted, on a fast one logstress has
+# already finished.  So wait for the shell first, then crash after a
+# random delay, so that the 20 attempts hit different points.
 def crash_log():
     q = QEMU(True)
+    q.wait('^init: starting sh', timeout=60)
     q.cmd("logstress f0 f1 f2 f3 f4 f5\n")
-    time.sleep(2)
+    time.sleep(random.uniform(0.5, 1.5))
     q.crash()
     q.stop()
 
 def recover_log():
     q = QEMU()
-    time.sleep(2)
-    q.read()
+    # Recovery runs before init starts the shell, so once that line is
+    # out any "recovering" lines are out too.
+    q.wait('^init: starting sh', timeout=60)
     ok = q.match('^recovering', exit=False)
     if ok:
         q.cmd("ls\n")
