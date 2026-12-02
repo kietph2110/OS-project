@@ -107,11 +107,95 @@ sem_body(void)
   return d->count != WORKERS * LOOPS;
 }
 
+// Waiters sleep on a condition variable until the coordinator sets
+// ready and wakes all of them with cond_broadcast().
+struct bcast_data {
+  mutex_t m;
+  cond_t c;
+  int ready;
+  int woke;
+};
+
+int
+cond_bcast_body(void)
+{
+  struct bcast_data *d = shmalloc(1);
+
+  if (d == 0)
+    return 1;
+  mutex_init(&d->m);
+  cond_init(&d->c);
+  for (int i = 0; i < WORKERS; i++) {
+    if (fork() == 0) {
+      mutex_lock(&d->m);
+      while (!d->ready)
+        cond_wait(&d->c, &d->m);
+      d->woke++;
+      mutex_unlock(&d->m);
+      exit(0);
+    }
+  }
+  pause(1);
+  mutex_lock(&d->m);
+  d->ready = 1;
+  cond_broadcast(&d->c);
+  mutex_unlock(&d->m);
+  for (int i = 0; i < WORKERS; i++)
+    wait(0);
+  return d->woke != WORKERS;
+}
+
+// One producer and one consumer pass LOOPS values through a single slot
+// and wake each other with cond_signal().
+struct slot_data {
+  mutex_t m;
+  cond_t c;
+  int full;
+  int value;
+  int sum;
+};
+
+int
+cond_signal_body(void)
+{
+  struct slot_data *d = shmalloc(1);
+
+  if (d == 0)
+    return 1;
+  mutex_init(&d->m);
+  cond_init(&d->c);
+  if (fork() == 0) {
+    for (int i = 0; i < LOOPS; i++) {
+      mutex_lock(&d->m);
+      while (!d->full)
+        cond_wait(&d->c, &d->m);
+      d->sum += d->value;
+      d->full = 0;
+      cond_signal(&d->c);
+      mutex_unlock(&d->m);
+    }
+    exit(0);
+  }
+  for (int i = 1; i <= LOOPS; i++) {
+    mutex_lock(&d->m);
+    while (d->full)
+      cond_wait(&d->c, &d->m);
+    d->value = i;
+    d->full = 1;
+    cond_signal(&d->c);
+    mutex_unlock(&d->m);
+  }
+  wait(0);
+  return d->sum != LOOPS * (LOOPS + 1) / 2;
+}
+
 int
 main(void)
 {
   leak_test("mutex", mutex_body);
   leak_test("semaphore", sem_body);
+  leak_test("cond broadcast", cond_bcast_body);
+  leak_test("cond signal", cond_signal_body);
   if (fails == 0)
     printf("usyncleak: ALL PASS\n");
   else
