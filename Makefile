@@ -157,7 +157,10 @@ UPROGS=\
         $U/_usynctest\
         $U/_mutexcounter\
         $U/_semaphoretest\
-	$U/_condtest\
+        $U/_condtest\
+	$U/_barriertest\
+	$U/_bbuftest\
+	$U/_philotest\
 	$U/_futexbench\
 	$U/_projecttests\
 

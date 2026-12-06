@@ -45,4 +45,33 @@ void cond_wait(cond_t *cv, mutex_t *m);
 void cond_signal(cond_t *cv);
 void cond_broadcast(cond_t *cv);
 
+typedef struct {
+  mutex_t lock;
+  cond_t cv;
+  int n;
+  int arrived;
+  unsigned int generation;
+} barrier_t;
+
+void barrier_init(barrier_t *b, int n);
+void barrier_wait(barrier_t *b);
+
+typedef struct {
+  sem_t empty;
+  sem_t full;
+  mutex_t lock;
+
+  int *data;
+  int capacity;
+  int head;
+  int tail;
+} bbuf_t;
+
+void bbuf_init(bbuf_t *b, int *storage, int n);
+void bbuf_put(bbuf_t *b, int value);
+int bbuf_get(bbuf_t *b);
+
+void philo_take(mutex_t *chopsticks, int id, int n);
+void philo_put(mutex_t *chopsticks, int id, int n);
+
 #endif
