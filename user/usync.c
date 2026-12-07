@@ -166,3 +166,104 @@ cond_broadcast(cond_t *cv)
   __atomic_add_fetch(&cv->seq, 1, __ATOMIC_RELEASE);
   futex_wake(&cv->seq, NPROC);
 }
+
+void
+barrier_init(barrier_t *b, int n)
+{
+  mutex_init(&b->lock);
+  cond_init(&b->cv);
+  b->n = n;
+  b->arrived = 0;
+  b->generation = 0;
+}
+
+void
+barrier_wait(barrier_t *b)
+{
+  mutex_lock(&b->lock);
+
+  unsigned int generation = b->generation;
+
+  if (++b->arrived == b->n) {
+    b->arrived = 0;
+    b->generation++;
+
+    cond_broadcast(&b->cv);
+  } else {
+    while (generation == b->generation)
+      cond_wait(&b->cv, &b->lock);
+  }
+
+  mutex_unlock(&b->lock);
+}
+
+void
+bbuf_init(bbuf_t *b, int *storage, int n)
+{
+  sem_init(&b->empty, n);
+  sem_init(&b->full, 0);
+  mutex_init(&b->lock);
+
+  b->data = storage;
+  b->capacity = n;
+  b->head = 0;
+  b->tail = 0;
+}
+
+void
+bbuf_put(bbuf_t *b, int value)
+{
+  sem_wait(&b->empty);
+
+  mutex_lock(&b->lock);
+
+  b->data[b->tail] = value;
+  b->tail = (b->tail + 1) % b->capacity;
+
+  mutex_unlock(&b->lock);
+
+  sem_post(&b->full);
+}
+
+int
+bbuf_get(bbuf_t *b)
+{
+  sem_wait(&b->full);
+
+  mutex_lock(&b->lock);
+
+  int value = b->data[b->head];
+  b->head = (b->head + 1) % b->capacity;
+
+  mutex_unlock(&b->lock);
+
+  sem_post(&b->empty);
+
+  return value;
+}
+
+void
+philo_take(mutex_t *chopsticks, int id, int n)
+{
+  int left = id;
+  int right = (id + 1) % n;
+
+  int first = left < right ? left : right;
+  int second = left < right ? right : left;
+
+  mutex_lock(&chopsticks[first]);
+  mutex_lock(&chopsticks[second]);
+}
+
+void
+philo_put(mutex_t *chopsticks, int id, int n)
+{
+  int left = id;
+  int right = (id + 1) % n;
+
+  int first = left < right ? left : right;
+  int second = left < right ? right : left;
+
+  mutex_unlock(&chopsticks[second]);
+  mutex_unlock(&chopsticks[first]);
+}
