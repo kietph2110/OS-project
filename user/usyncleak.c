@@ -189,6 +189,129 @@ cond_signal_body(void)
   return d->sum != LOOPS * (LOOPS + 1) / 2;
 }
 
+// Four processes go through a barrier PHASES times.  After each
+// barrier_wait() every process must have reached the same phase.
+#define BARRIER_N 4
+#define PHASES    50
+
+struct barrier_data {
+  barrier_t b;
+  int phase[BARRIER_N];
+  int bad;
+};
+
+int
+barrier_body(void)
+{
+  struct barrier_data *d = shmalloc(1);
+
+  if (d == 0)
+    return 1;
+  barrier_init(&d->b, BARRIER_N);
+  for (int i = 0; i < BARRIER_N; i++) {
+    if (fork() == 0) {
+      for (int p = 1; p <= PHASES; p++) {
+        __atomic_store_n(&d->phase[i], p, __ATOMIC_RELEASE);
+        barrier_wait(&d->b);
+        for (int j = 0; j < BARRIER_N; j++)
+          if (__atomic_load_n(&d->phase[j], __ATOMIC_ACQUIRE) < p)
+            __atomic_add_fetch(&d->bad, 1, __ATOMIC_RELAXED);
+      }
+      exit(0);
+    }
+  }
+  for (int i = 0; i < BARRIER_N; i++)
+    wait(0);
+  return d->bad != 0;
+}
+
+// Two producers and two consumers pass values through an 8-slot bounded
+// buffer.  The buffer and its storage are both in the shared page.
+#define BBUF_SLOTS 8
+#define BBUF_ITEMS 200
+
+struct bbuf_data {
+  bbuf_t b;
+  int storage[BBUF_SLOTS];
+  mutex_t m;
+  int sum;
+};
+
+int
+bbuf_body(void)
+{
+  struct bbuf_data *d = shmalloc(1);
+
+  if (d == 0)
+    return 1;
+  bbuf_init(&d->b, d->storage, BBUF_SLOTS);
+  mutex_init(&d->m);
+  for (int i = 0; i < 4; i++) {
+    if (fork() == 0) {
+      for (int j = 1; j <= BBUF_ITEMS; j++) {
+        if (i < 2) {
+          bbuf_put(&d->b, j);
+        } else {
+          int v = bbuf_get(&d->b);
+          mutex_lock(&d->m);
+          d->sum += v;
+          mutex_unlock(&d->m);
+        }
+      }
+      exit(0);
+    }
+  }
+  for (int i = 0; i < 4; i++)
+    wait(0);
+  return d->sum != BBUF_ITEMS * (BBUF_ITEMS + 1);
+}
+
+// Five philosophers, one mutex_t per chopstick, all in the shared page.
+// Two neighbours must never eat at the same time.
+#define PHILO_N 5
+#define MEALS   50
+
+struct philo_data {
+  mutex_t chopsticks[PHILO_N];
+  int eating[PHILO_N];
+  int meals[PHILO_N];
+  int bad;
+};
+
+int
+philo_body(void)
+{
+  struct philo_data *d = shmalloc(1);
+
+  if (d == 0)
+    return 1;
+  for (int i = 0; i < PHILO_N; i++)
+    mutex_init(&d->chopsticks[i]);
+  for (int i = 0; i < PHILO_N; i++) {
+    if (fork() == 0) {
+      int left = (i + PHILO_N - 1) % PHILO_N;
+      int right = (i + 1) % PHILO_N;
+      for (int j = 0; j < MEALS; j++) {
+        philo_take(d->chopsticks, i, PHILO_N);
+        __atomic_store_n(&d->eating[i], 1, __ATOMIC_SEQ_CST);
+        if (__atomic_load_n(&d->eating[left], __ATOMIC_SEQ_CST) ||
+            __atomic_load_n(&d->eating[right], __ATOMIC_SEQ_CST))
+          __atomic_add_fetch(&d->bad, 1, __ATOMIC_RELAXED);
+        d->meals[i]++;
+        __atomic_store_n(&d->eating[i], 0, __ATOMIC_SEQ_CST);
+        philo_put(d->chopsticks, i, PHILO_N);
+      }
+      exit(0);
+    }
+  }
+  for (int i = 0; i < PHILO_N; i++)
+    wait(0);
+  for (int i = 0; i < PHILO_N; i++)
+    if (d->meals[i] != MEALS)
+      return 1;
+  return d->bad != 0;
+}
+
 int
 main(void)
 {
@@ -196,6 +319,9 @@ main(void)
   leak_test("semaphore", sem_body);
   leak_test("cond broadcast", cond_bcast_body);
   leak_test("cond signal", cond_signal_body);
+  leak_test("barrier", barrier_body);
+  leak_test("bounded buffer", bbuf_body);
+  leak_test("philosophers", philo_body);
   if (fails == 0)
     printf("usyncleak: ALL PASS\n");
   else
