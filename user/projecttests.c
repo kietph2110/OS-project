@@ -5,8 +5,9 @@
 // failed. Exits with the number of failed tests.
 
 char *tests[] = {
-  "futexstub",    "shmtest",       "usynctest",
-  "mutexcounter", "semaphoretest", "condtest",
+  "futexstub",     "shmtest",   "usynctest",   "mutexcounter",
+  "semaphoretest", "condtest",  "barriertest", "bbuftest",
+  "philotest",     "usyncleak", "futexstress",
 };
 
 #define NTESTS ((int)(sizeof(tests) / sizeof(tests[0])))

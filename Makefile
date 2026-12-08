@@ -162,6 +162,7 @@ UPROGS=\
 	$U/_bbuftest\
 	$U/_philotest\
 	$U/_futexbench\
+	$U/_futexstress\
 	$U/_projecttests\
 
 fs.img: mkfs/mkfs README $(UPROGS)
