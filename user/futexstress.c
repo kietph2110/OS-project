@@ -89,7 +89,7 @@ int
 main(void)
 {
   int victims[NVICTIMS];
-  int wakerpid, status;
+  int wakerpid, status, before, after;
   int killed = 0, fails = 0;
 
   w = shmalloc(1);
@@ -98,6 +98,7 @@ main(void)
     exit(1);
   }
 
+  before = freepages();
   wakerpid = spawn(waker);
   for (int i = 0; i < NVICTIMS; i++)
     victims[i] = spawn(victim);
@@ -121,6 +122,7 @@ main(void)
   }
   kill(wakerpid);
   wait(0);
+  after = freepages();
 
   if (fails) {
     printf("futexstress: %d workers failed\n", fails);
@@ -128,6 +130,19 @@ main(void)
   }
   if (killed != NVICTIMS) {
     printf("futexstress: %d workers killed, expected %d\n", killed, NVICTIMS);
+    exit(1);
+  }
+
+  // Everybody is gone, so no waiter and no page may be left behind.
+  for (int i = 0; i < NWORDS; i++) {
+    int r = futex_wake(&w[i], NPROC);
+    if (r != 0) {
+      printf("futexstress: %d waiters left on word %d\n", r, i);
+      exit(1);
+    }
+  }
+  if (after != before) {
+    printf("futexstress: %d free pages, expected %d\n", after, before);
     exit(1);
   }
   printf("futexstress: OK\n");
