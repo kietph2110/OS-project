@@ -19,6 +19,7 @@ static int rounds = 20000;
 struct shared {
   int turn;
   mutex_t m;
+  cond_t c;
   uspinlock_t spin;
   sem_t sem;
   int counter;
@@ -63,6 +64,47 @@ pingpong(void)
     exit(1);
   }
   printf("pingpong: %d round trips in %d ticks\n", rounds, t1 - t0);
+}
+
+// Same as pingpong(), but the turn is protected by a mutex and each
+// side waits for it on a condition variable.
+static void
+condpingpong(void)
+{
+  int pid, t0, t1;
+
+  mutex_init(&sh->m);
+  cond_init(&sh->c);
+  sh->turn = 0;
+  t0 = uptime();
+
+  pid = fork();
+  if (pid < 0) {
+    printf("futexbench: fork failed\n");
+    exit(1);
+  }
+
+  int me = pid == 0 ? 1 : 0;
+
+  for (int i = 0; i < rounds; i++) {
+    mutex_lock(&sh->m);
+    while (sh->turn != me)
+      cond_wait(&sh->c, &sh->m);
+    sh->turn = 1 - me;
+    cond_signal(&sh->c);
+    mutex_unlock(&sh->m);
+  }
+
+  if (pid == 0)
+    exit(0);
+  wait(0);
+  t1 = uptime();
+
+  if (sh->turn != 0) {
+    printf("futexbench: cond pingpong ended with turn %d\n", sh->turn);
+    exit(1);
+  }
+  printf("cond pingpong: %d round trips in %d ticks\n", rounds, t1 - t0);
 }
 
 static void
@@ -171,6 +213,7 @@ main(int argc, char *argv[])
   }
 
   pingpong();
+  condpingpong();
   locks();
   printf("futexbench: OK\n");
   exit(0);
