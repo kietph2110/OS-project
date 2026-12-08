@@ -9,8 +9,8 @@
 // loops is the number of increments per process in the lock tests and
 // rounds the number of ping-pong round trips.
 
-static int loops = 5000;
-static int rounds = 1000;
+static int loops = 100000;
+static int rounds = 20000;
 
 #define USE_MUTEX 0
 #define USE_SPIN  1
