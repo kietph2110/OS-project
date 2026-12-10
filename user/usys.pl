@@ -47,3 +47,4 @@ entry("futex_wait");
 entry("futex_wake");
 entry("shmalloc");
 entry("freepages");
+entry("yield");

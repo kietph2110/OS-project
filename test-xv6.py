@@ -6,6 +6,7 @@
 # ./test-xv6.py usertests  (runs usertests)
 # ./test-xv6.py -q usertests (runs the quick tests of usertests)
 # ./test-xv6.py crash  (runs the crash tests)
+# ./test-xv6.py bench  (runs a short futexbench)
 # ./test-xv6.py log (runs the log crash test)
 
 import argparse, os, inspect, random, re, signal, subprocess, sys, time
@@ -239,6 +240,15 @@ def test_projecttests():
     q.cmd("projecttests\n")
     q.monitor('^projecttests: ', progress='.*(PASS|FAIL)', timeout=300)
     q.match('^projecttests: ALL PASS')
+    q.stop()
+
+# Small counts: this only checks that every benchmark still runs and
+# gets the right results, not how fast it is.
+def test_bench():
+    q = QEMU(True)
+    q.cmd("futexbench 1000 100 2\n")
+    q.monitor('^futexbench: ', progress='.*ticks', timeout=300)
+    q.match('^futexbench: OK')
     q.stop()
 
 def main():

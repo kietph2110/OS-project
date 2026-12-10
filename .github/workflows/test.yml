@@ -11,6 +11,8 @@ jobs:
       - run: ./test-xv6.py usertests
       - run: CPUS=1 ./test-xv6.py projecttests
       - run: CPUS=4 ./test-xv6.py projecttests
+      - run: CPUS=1 ./test-xv6.py bench
+      - run: CPUS=4 ./test-xv6.py bench
       - run: ./test-xv6.py crash
 
   macos:
