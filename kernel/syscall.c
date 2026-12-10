@@ -107,6 +107,7 @@ extern uint64 sys_futex_wait(void);
 extern uint64 sys_futex_wake(void);
 extern uint64 sys_shmalloc(void);
 extern uint64 sys_freepages(void);
+extern uint64 sys_yield(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -138,6 +139,7 @@ static uint64 (*syscalls[])(void) = {
   [SYS_futex_wake] = sys_futex_wake,
   [SYS_shmalloc] = sys_shmalloc,
   [SYS_freepages] = sys_freepages,
+  [SYS_yield] = sys_yield,
   // clang-format on
 };
 

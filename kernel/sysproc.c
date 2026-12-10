@@ -111,6 +111,14 @@ sys_uptime(void)
   return xticks;
 }
 
+// Give up the CPU so that another runnable process can run.
+uint64
+sys_yield(void)
+{
+  yield();
+  return 0;
+}
+
 // Sleeps on addr if the futex word still equals val, else returns -1.
 uint64
 sys_futex_wait(void)
