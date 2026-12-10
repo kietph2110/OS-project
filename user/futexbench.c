@@ -5,12 +5,14 @@
 // Simple benchmarks for the futex based locks. Times are measured
 // with uptime(), so the unit is a timer tick (about 0.1 s).
 
-// usage: futexbench [loops [rounds]]
-// loops is the number of increments per process in the lock tests and
-// rounds the number of ping-pong round trips.
+// usage: futexbench [loops [rounds [runs]]]
+// loops is the number of increments per process in the lock tests,
+// rounds the number of ping-pong round trips and runs the number of
+// times each lock test is repeated.
 
 static int loops = 100000;
 static int rounds = 20000;
+static int runs = 5;
 
 #define USE_MUTEX 0
 #define USE_SPIN  1
@@ -180,13 +182,27 @@ counter(int kind, int nproc)
   return t1 - t0;
 }
 
-// Operations per tick. A run shorter than one tick counts as one tick.
-static int
-rate(int nproc, int ticks)
+// Repeats one lock test and prints the average, shortest and longest
+// time. The average is shown with one decimal.
+static void
+measure(char *name, int kind, int nproc)
 {
-  if (ticks < 1)
-    ticks = 1;
-  return nproc * loops / ticks;
+  int total = 0, min = 0, max = 0;
+
+  for (int i = 0; i < runs; i++) {
+    int t = counter(kind, nproc);
+    total += t;
+    if (i == 0 || t < min)
+      min = t;
+    if (t > max)
+      max = t;
+  }
+
+  // Runs shorter than one tick count as one tick each in the rate.
+  long ops = (long)nproc * loops * runs;
+  int avg = total * 10 / runs;
+  printf("%s nproc=%d ticks=%d.%d min=%d max=%d ops/tick=%ld\n", name, nproc,
+         avg / 10, avg % 10, min, max, ops / (total < runs ? runs : total));
 }
 
 static void
@@ -195,13 +211,10 @@ locks(void)
   int n[] = {1, 2, 4};
   char *name[] = {"mutex", "spinlock", "yieldlock", "sem"};
 
-  printf("%d increments per process\n", loops);
+  printf("%d increments per process, %d runs\n", loops, runs);
   for (int i = 0; i < 3; i++) {
-    for (int kind = USE_MUTEX; kind <= USE_SEM; kind++) {
-      int t = counter(kind, n[i]);
-      printf("%s nproc=%d ticks=%d ops/tick=%d\n", name[kind], n[i], t,
-             rate(n[i], t));
-    }
+    for (int kind = USE_MUTEX; kind <= USE_SEM; kind++)
+      measure(name[kind], kind, n[i]);
   }
 }
 
@@ -212,8 +225,10 @@ main(int argc, char *argv[])
     loops = atoi(argv[1]);
   if (argc > 2)
     rounds = atoi(argv[2]);
-  if (loops <= 0 || rounds <= 0) {
-    printf("usage: futexbench [loops [rounds]]\n");
+  if (argc > 3)
+    runs = atoi(argv[3]);
+  if (loops <= 0 || rounds <= 0 || runs <= 0) {
+    printf("usage: futexbench [loops [rounds [runs]]]\n");
     exit(1);
   }
 
