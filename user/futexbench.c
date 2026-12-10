@@ -14,7 +14,8 @@ static int rounds = 20000;
 
 #define USE_MUTEX 0
 #define USE_SPIN  1
-#define USE_SEM   2
+#define USE_YIELD 2
+#define USE_SEM   3
 
 struct shared {
   int turn;
@@ -107,6 +108,14 @@ condpingpong(void)
   printf("cond pingpong: %d round trips in %d ticks\n", rounds, t1 - t0);
 }
 
+// Like uspin_lock(), but gives up the CPU while the lock is taken.
+static void
+yield_lock(uspinlock_t *lk)
+{
+  while (__atomic_exchange_n(&lk->locked, 1, __ATOMIC_ACQUIRE) != 0)
+    yield();
+}
+
 static void
 lock(int kind)
 {
@@ -114,6 +123,8 @@ lock(int kind)
     mutex_lock(&sh->m);
   else if (kind == USE_SPIN)
     uspin_lock(&sh->spin);
+  else if (kind == USE_YIELD)
+    yield_lock(&sh->spin);
   else
     sem_wait(&sh->sem);
 }
@@ -123,7 +134,7 @@ unlock(int kind)
 {
   if (kind == USE_MUTEX)
     mutex_unlock(&sh->m);
-  else if (kind == USE_SPIN)
+  else if (kind == USE_SPIN || kind == USE_YIELD)
     uspin_unlock(&sh->spin);
   else
     sem_post(&sh->sem);
@@ -182,7 +193,7 @@ static void
 locks(void)
 {
   int n[] = {1, 2, 4};
-  char *name[] = {"mutex", "spinlock", "sem"};
+  char *name[] = {"mutex", "spinlock", "yieldlock", "sem"};
 
   printf("%d increments per process\n", loops);
   for (int i = 0; i < 3; i++) {
