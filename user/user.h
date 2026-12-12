@@ -30,6 +30,7 @@ int futex_wake(int *, int);
 void *shmalloc(int);
 int freepages(void);
 int yield(void);
+int freeinodes(void);
 
 // ulib.c
 int stat(const char *, struct stat *);
