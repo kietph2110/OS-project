@@ -47,6 +47,7 @@ mutex_lock(mutex_t *m)
     if (__atomic_exchange_n(&m->state, 2, __ATOMIC_ACQUIRE) == 0)
       return;
 
+    // Sleep only while the mutex remains contended.
     futex_wait(&m->state, 2);
   }
 }
@@ -54,8 +55,10 @@ mutex_lock(mutex_t *m)
 void
 mutex_unlock(mutex_t *m)
 {
+  // Release the mutex and publish critical-section writes.
   int old = __atomic_exchange_n(&m->state, 0, __ATOMIC_RELEASE);
 
+  // Wake one possible waiter when the old state is contended.
   if (old == 2)
     futex_wake(&m->state, 1);
 }
@@ -99,6 +102,7 @@ sem_wait(sem_t *s)
       return;
     }
 
+    // Capture the sequence before releasing the internal lock.
     int expected = __atomic_load_n(&s->sequence, __ATOMIC_ACQUIRE);
 
     mutex_unlock(&s->lock);
@@ -125,6 +129,7 @@ sem_post(sem_t *s)
   s->value++;
 
   if (wake) {
+    // Grant the next waiting ticket and advance the sequence.
     s->served_ticket++;
     __atomic_add_fetch(&s->sequence, 1, __ATOMIC_RELEASE);
   }
@@ -147,12 +152,20 @@ cond_init(cond_t *cv)
 void
 cond_wait(cond_t *cv, mutex_t *m)
 {
+  // Capture the notification sequence while holding m.
   int expected = __atomic_load_n(&cv->seq, __ATOMIC_ACQUIRE);
+
+  // Allow another process to update the predicate.
   mutex_unlock(m);
+
+  // A changed sequence prevents sleeping on an old notification.
   futex_wait(&cv->seq, expected);
+
+  // Reacquire the mutex before returning to the caller.
   mutex_lock(m);
 }
 
+// Advance the notification sequence and wake one waiter.
 void
 cond_signal(cond_t *cv)
 {
@@ -160,6 +173,7 @@ cond_signal(cond_t *cv)
   futex_wake(&cv->seq, 1);
 }
 
+// Advance the sequence and wake all possible waiters.
 void
 cond_broadcast(cond_t *cv)
 {
@@ -182,14 +196,17 @@ barrier_wait(barrier_t *b)
 {
   mutex_lock(&b->lock);
 
+  // Remember the current round to distinguish barrier reuse.
   unsigned int generation = b->generation;
 
+  // The last arriving participant completes this round.
   if (++b->arrived == b->n) {
     b->arrived = 0;
     b->generation++;
 
     cond_broadcast(&b->cv);
   } else {
+    // Other participants wait until the generation changes.
     while (generation == b->generation)
       cond_wait(&b->cv, &b->lock);
   }
@@ -213,6 +230,7 @@ bbuf_init(bbuf_t *b, int *storage, int n)
 void
 bbuf_put(bbuf_t *b, int value)
 {
+  // Reserve an empty slot before acquiring the buffer mutex.
   sem_wait(&b->empty);
 
   mutex_lock(&b->lock);
@@ -222,12 +240,14 @@ bbuf_put(bbuf_t *b, int value)
 
   mutex_unlock(&b->lock);
 
+  // Publish the inserted item to waiting consumers.
   sem_post(&b->full);
 }
 
 int
 bbuf_get(bbuf_t *b)
 {
+  // Reserve an available item before locking the buffer.
   sem_wait(&b->full);
 
   mutex_lock(&b->lock);
@@ -237,6 +257,7 @@ bbuf_get(bbuf_t *b)
 
   mutex_unlock(&b->lock);
 
+  // Return the freed slot to waiting producers.
   sem_post(&b->empty);
 
   return value;
@@ -251,6 +272,7 @@ philo_take(mutex_t *chopsticks, int id, int n)
   int first = left < right ? left : right;
   int second = left < right ? right : left;
 
+  // Global resource ordering prevents circular wait.
   mutex_lock(&chopsticks[first]);
   mutex_lock(&chopsticks[second]);
 }
@@ -264,6 +286,7 @@ philo_put(mutex_t *chopsticks, int id, int n)
   int first = left < right ? left : right;
   int second = left < right ? right : left;
 
+  // Release chopsticks in reverse acquisition order.
   mutex_unlock(&chopsticks[second]);
   mutex_unlock(&chopsticks[first]);
 }
