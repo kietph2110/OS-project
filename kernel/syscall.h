@@ -32,3 +32,6 @@
 
 // scheduling
 #define SYS_yield 27
+
+// resource leak checks
+#define SYS_freeinodes 28

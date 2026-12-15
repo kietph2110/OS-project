@@ -213,6 +213,13 @@ bad:
   return 0;
 }
 
+// Return the number of free inodes on the root disk.
+uint64
+sys_freeinodes(void)
+{
+  return countfreeinodes(ROOTDEV);
+}
+
 // Return the number of free physical pages.
 uint64
 sys_freepages(void)

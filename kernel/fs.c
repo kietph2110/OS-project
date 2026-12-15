@@ -220,6 +220,24 @@ ialloc(uint dev, short type)
   return 0;
 }
 
+// Return the number of free inodes on device dev.
+int
+countfreeinodes(uint dev)
+{
+  int inum, n = 0;
+  struct buf *bp;
+  struct dinode *dip;
+
+  for (inum = 1; inum < sb.ninodes; inum++) {
+    bp = bread(dev, IBLOCK(inum, sb));
+    dip = (struct dinode *)bp->data + inum % IPB;
+    if (dip->type == 0)
+      n++;
+    brelse(bp);
+  }
+  return n;
+}
+
 // Copy a modified in-memory inode to disk.
 // Must be called after every change to an ip->xxx field
 // that lives on disk.

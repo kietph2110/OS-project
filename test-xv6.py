@@ -7,6 +7,7 @@
 # ./test-xv6.py -q usertests (runs the quick tests of usertests)
 # ./test-xv6.py crash  (runs the crash tests)
 # ./test-xv6.py bench  (runs a short futexbench)
+# ./test-xv6.py stress (runs the concurrency tests 10 times)
 # ./test-xv6.py log (runs the log crash test)
 
 import argparse, os, inspect, random, re, signal, subprocess, sys, time
@@ -239,6 +240,14 @@ def test_projecttests():
     q = QEMU(True)
     q.cmd("projecttests\n")
     q.monitor('^projecttests: ', progress='.*(PASS|FAIL)', timeout=300)
+    q.match('^projecttests: ALL PASS')
+    q.stop()
+
+# The concurrency tests, ten times each.
+def test_stress():
+    q = QEMU(True)
+    q.cmd("projecttests stress\n")
+    q.monitor('^projecttests: ', progress='=== .*(PASS|FAIL)', timeout=900)
     q.match('^projecttests: ALL PASS')
     q.stop()
 

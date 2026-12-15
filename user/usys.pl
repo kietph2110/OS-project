@@ -48,3 +48,4 @@ entry("futex_wake");
 entry("shmalloc");
 entry("freepages");
 entry("yield");
+entry("freeinodes");
