@@ -102,7 +102,7 @@ $K/%.o: $K/%.S
 tags: $(OBJS)
 	etags kernel/*.S kernel/*.c
 
-ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/umalloc.o $U/usync.o
+ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/umalloc.o $U/usync.o $U/urwlock.o
 
 _%: %.o $(ULIB) $U/user.ld
 	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB)
@@ -161,6 +161,7 @@ UPROGS=\
 	$U/_barriertest\
 	$U/_bbuftest\
 	$U/_philotest\
+	$U/_rwlocktest\
 	$U/_futexbench\
 	$U/_futexstress\
 	$U/_projecttests\

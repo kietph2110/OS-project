@@ -35,6 +35,7 @@ bấm `x`. Số CPU mặc định là 3, có thể đổi bằng `make qemu CPUS
 |---|---|
 | `projecttests` | Chạy toàn bộ test của đề tài, kiểm tra thêm rò rỉ trang nhớ và inode |
 | `projecttests stress` | Chạy các test đồng thời, mỗi test 10 lần |
+| `rwlocktest` | Test khóa đọc–ghi (`user/urwlock.c`): nhiều reader cùng đọc, writer độc quyền, writer không bị đói, không rò rỉ trang |
 | `futexbench` | Đo ping-pong qua futex và condition variable; so sánh mutex, spinlock, yield lock, semaphore |
 | `futexbench 1000 100 2` | Bản chạy nhanh: số vòng tăng, số lượt ping-pong, số lần lặp |
 | `usertests` | Bộ test gốc của xv6 |
@@ -63,6 +64,7 @@ GitHub Actions chạy các bước này mỗi lần push (`.github/workflows/tes
 | `futex_wait`, `futex_wake` | `kernel/sysproc.c`, `kernel/proc.c` |
 | Trang nhớ chia sẻ `shmalloc` | `kernel/vm.c`, `kernel/kalloc.c` |
 | Mutex, semaphore, condition variable, barrier, bounded buffer, philosophers | `user/usync.c`, `user/usync.h` |
+| Khóa đọc–ghi (reader–writer lock) | `user/urwlock.c`, `user/urwlock.h` |
 | Test và đo đạc | `user/projecttests.c`, `user/futexbench.c`, `user/futexstress.c` |
 
 Tài liệu thiết kế nằm trong thư mục `docs/`. Mã gốc xv6 của MIT và giấy phép xem
