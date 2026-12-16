@@ -13,12 +13,12 @@
 char *tests[] = {
   "futexstub",     "shmtest",   "usynctest",   "mutexcounter",
   "semaphoretest", "condtest",  "barriertest", "bbuftest",
-  "philotest",     "usyncleak", "futexstress",
+  "philotest",     "usyncleak", "futexstress", "rwlocktest",
 };
 
 char *stresstests[] = {
   "mutexcounter", "semaphoretest", "condtest",    "barriertest",
-  "bbuftest",     "philotest",     "futexstress",
+  "bbuftest",     "philotest",     "futexstress", "rwlocktest",
 };
 
 #define NELEM(a) ((int)(sizeof(a) / sizeof((a)[0])))
