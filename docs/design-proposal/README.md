@@ -17,11 +17,11 @@ Khi không tranh chấp, khóa và mở khóa chỉ dùng lệnh nguyên tử RI
 | `int futex_wait(int *addr, int val)` | 23 | Nếu `*addr == val` thì ngủ đến khi có `futex_wake` trên cùng địa chỉ | 0 khi được đánh thức; -1 nếu `*addr != val`, `addr` sai, hoặc bị kill khi chờ |
 | `int futex_wake(int *addr, int n)` | 24 | Đánh thức tối đa `n` tiến trình đang chờ trên `addr` | Số tiến trình đã đánh thức; -1 nếu `n <= 0` hoặc `addr` sai |
 | `void *shmalloc(int npages)` | 25 | Cấp `1 ≤ npages ≤ 16` trang dùng chung; con sau `fork()` thấy cùng trang | Địa chỉ ảo; 0 nếu lỗi |
-| `int freemem(void)` | 26 | Số trang vật lý còn trống, dùng cho test rò rỉ | Số trang |
+| `int freepages(void)` | 26 | Số trang vật lý còn trống, dùng cho test rò rỉ | Số trang |
 
 `addr` phải căn lề 4 byte và nằm trong vùng user đã ánh xạ (`PTE_V`, `PTE_U`); `futex_key()` trong `kernel/vm.c` trả về địa chỉ vật lý làm khóa, hoặc 0 nếu sai. Hai tiến trình trỏ vào cùng một biến trong trang chung ra cùng một khóa dù địa chỉ ảo khác nhau. Tham số `val` tránh mất tín hiệu đánh thức: nếu giữa lúc user thấy khóa bận và lúc vào kernel có tiến trình khác nhả khóa, kernel đọc lại `*addr` trong lúc giữ khóa hàng đợi, thấy khác `val` và trả về ngay thay vì ngủ.
 
-**Hiện trạng (Tuần 3):** `futex_wait` đã so sánh `*addr` với `val` nhưng chưa ngủ; `futex_wake` đã gọi `wakeup_n`; `futexstub` kiểm tra 7 trường hợp PASS. `shmalloc` và `freemem` cài ở Tuần 4 và Tuần 6.
+**Hiện trạng (Tuần 3):** `futex_wait` đã so sánh `*addr` với `val` nhưng chưa ngủ; `futex_wake` đã gọi `wakeup_n`; `futexstub` kiểm tra 7 trường hợp PASS. `shmalloc` và `freepages` cài ở Tuần 4 và Tuần 6.
 
 ## 3. Cấu trúc dữ liệu kernel
 
@@ -73,7 +73,7 @@ Ví dụ: cha gọi `shmalloc(1)` rồi `fork()` thì trang chung có `refcnt = 
 | File | Thay đổi |
 | --- | --- |
 | `kernel/syscall.h`, `kernel/syscall.c`, `user/usys.pl`, `user/user.h` | Số hiệu, bảng syscall, khai báo phía user |
-| `kernel/sysproc.c` | `sys_futex_wait`, `sys_futex_wake`, `sys_shmalloc`, `sys_freemem`, `sys_yield` |
+| `kernel/sysproc.c` | `sys_futex_wait`, `sys_futex_wake`, `sys_shmalloc`, `sys_freepages`, `sys_yield` |
 | `kernel/proc.c`, `kernel/defs.h` | `futex_lock`, `wakeup_n` |
 | `kernel/vm.c` | `futex_key()`, `uvmcopy()` với `PTE_SH` |
 | `kernel/kalloc.c`, `kernel/riscv.h` | `refcnt[]`, `kref_inc`, đếm trang trống, `PTE_SH` |
@@ -86,7 +86,7 @@ Ví dụ: cha gọi `shmalloc(1)` rồi `fork()` thì trang chung có `refcnt = 
 
 - **Chức năng.** Tuần 3: `usynctest` (khóa, mở khóa, lấy lại khóa, 100.000 vòng lock/unlock). Tuần 4–5: P tiến trình tăng bộ đếm chung K lần dưới mutex, kết quả phải bằng P × K và mọi tiến trình kết thúc; test tham số futex, wait/wake sát nhau, tiến trình bị kill khi chờ. Tuần 6–7: semaphore không cấp vượt số tài nguyên; condition variable kiểm tra lại điều kiện; barrier không cho qua trước khi đủ thành viên; bounded buffer không mất hay lặp dữ liệu; dining philosophers không deadlock.
 - **Stress (Tuần 7).** Các ca tranh chấp với `CPUS=1` và `CPUS=4`, lặp ít nhất 10 lần, có timeout để phát hiện treo; ghi cấu hình, commit và kết quả. Test đơn tiến trình của Tuần 3 chưa chứng minh tính đúng khi tranh chấp.
-- **Rò rỉ trang (Tuần 6).** Đo `freemem()` trước và sau chu kỳ cấp trang chung, fork, exit/exec, wait; số trang trống phải về đúng mốc ban đầu và không giảm dần qua các lượt, không giải phóng sớm hay double-free.
+- **Rò rỉ trang (Tuần 6).** Đo `freepages()` trước và sau chu kỳ cấp trang chung, fork, exit/exec, wait; số trang trống phải về đúng mốc ban đầu và không giảm dần qua các lượt, không giải phóng sớm hay double-free.
 - **Hồi quy.** Tuần 8 chạy `usertests` và `grind` trước code freeze; có thể chạy sớm sau mỗi lần tích hợp.
 - **Benchmark.** `futexbench` cho nhiều tiến trình tranh một khóa, so sánh futex, spinlock, yield lock trên 1–4 CPU; yield lock cần syscall `yield()` (thêm cùng benchmark ở Tuần 6); mỗi điểm chạy ít nhất 5 lần, báo cáo trung bình và độ lệch.
 - **CI.** GitHub Actions kiểm tra định dạng, build và chạy `usertests` mỗi lần push; từ Tuần 5 chạy thêm `projecttests`.

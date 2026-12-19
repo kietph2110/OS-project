@@ -42,7 +42,7 @@ bấm `x`. Số CPU mặc định là 3, có thể đổi bằng `make qemu CPUS
 | `grind` | Test ngẫu nhiên gốc của xv6, chạy liên tục đến khi thoát QEMU |
 
 `projecttests` chạy thành công khi dòng cuối là `projecttests: ALL PASS`.
-Thời gian của `futexbench` tính bằng tick (khoảng 0,1 giây).
+Thời gian của `futexbench` đọc từ bộ đếm `time` của RISC-V (10 MHz trên QEMU) và in bằng micro giây (us). Mỗi phép đo khóa in trung bình (`mean`), độ lệch chuẩn (`sd`), thời gian ngắn nhất và dài nhất của các lần lặp; thời gian không tính `fork`.
 
 ### 4. Chạy kiểm thử tự động từ máy ngoài
 
