@@ -141,17 +141,9 @@ sys_futex_wait(void)
   // arrives in between still finds this process.
   sleep_prepare((void *)key);
   release(&futex_lock);
-  sleep();
 
-  // kkill() wakes a sleeper without clearing its channel; clear it here
-  // so a later futex_wake does not count this process as a waiter.
-  if (killed(myproc())) {
-    acquire(&myproc()->lock);
-    myproc()->chan = 0;
-    release(&myproc()->lock);
-    return -1;
-  }
-  return 0;
+  // Returns -1 without sleeping if the process is (or gets) killed.
+  return sleep_killable();
 }
 
 // Wakes at most n waiters on addr and returns how many.

@@ -1,7 +1,8 @@
 #include "kernel/types.h"
 #include "user/user.h"
 
-// Tests for futex_wait/futex_wake: bad arguments, a killed waiter
+// Tests for futex_wait/futex_wake: bad arguments, a killed waiter,
+// a kill that races with entering futex_wait
 // and waking a process that sleeps on a shared page.
 
 int word;
@@ -35,6 +36,55 @@ killed_waiter(void)
   int status = -2;
   wait(&status);
   expect("kill sleeping waiter", status, -1);
+}
+
+// A child keeps calling futex_wait while a helper keeps waking it, so
+// the child enters futex_wait over and over. The parent kills the child
+// at a slightly different moment each round, then kills the helper.
+// If a kill that lands between the start of futex_wait and the moment
+// the child goes to sleep were lost, the child would sleep forever with
+// nobody left to wake it and wait() below would hang.
+#define KILL_ROUNDS 200
+
+void
+kill_while_entering(void)
+{
+  int *w = shmalloc(1);
+  int *started = w + 1;
+  int child, helper, ok = 0;
+
+  if (w == 0) {
+    expect("shmalloc for kill race", 0, 1);
+    return;
+  }
+  for (int i = 0; i < KILL_ROUNDS; i++) {
+    __atomic_store_n(started, 0, __ATOMIC_SEQ_CST);
+    if ((child = fork()) == 0) {
+      for (;;) {
+        __atomic_store_n(started, 1, __ATOMIC_SEQ_CST);
+        futex_wait(w, 0);
+      }
+    }
+    if ((helper = fork()) == 0) {
+      for (;;)
+        futex_wake(w, 1);
+    }
+    while (__atomic_load_n(started, __ATOMIC_SEQ_CST) == 0)
+      ;
+    for (volatile int d = 0; d < (i % 50) * 20; d++)
+      ;
+    kill(child);
+    kill(helper);
+    int n = 0;
+    for (int j = 0; j < 2; j++) {
+      int status = 0, pid = wait(&status);
+      if ((pid == child || pid == helper) && status == -1)
+        n++;
+    }
+    if (n == 2)
+      ok++;
+  }
+  expect("kill while entering futex_wait", ok, KILL_ROUNDS);
 }
 
 // The parent sleeps in futex_wait on a word in a shared page and the
@@ -104,6 +154,7 @@ main(void)
   expect("wait wrong val", futex_wait(&word, 1), -1);
   expect("wake no waiter", futex_wake(&word, 5), 0);
   killed_waiter();
+  kill_while_entering();
   parent_wait_child_wake();
   wake_one_at_a_time();
   if (fails == 0)
