@@ -139,7 +139,7 @@ sem_post(sem_t *s)
   // Wake all registered waiters; ticket order
   // decides which waiter has received a permit.
   if (wake)
-    futex_wake(&s->sequence, 64);
+    futex_wake(&s->sequence, NPROC);
 }
 
 void
