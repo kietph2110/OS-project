@@ -256,7 +256,7 @@ def test_stress():
 def test_bench():
     q = QEMU(True)
     q.cmd("futexbench 1000 100 2\n")
-    q.monitor('^futexbench: ', progress='.*ticks', timeout=300)
+    q.monitor('^futexbench: ', progress='.* us', timeout=300)
     q.match('^futexbench: OK')
     q.stop()
 
