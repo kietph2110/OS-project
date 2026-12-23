@@ -575,6 +575,34 @@ sleep(void)
   release(&p->lock);
 }
 
+// Like sleep(), but do not go to sleep if the process has been killed.
+// kkill() only wakes a process that is already SLEEPING, so a kill
+// that arrives after sleep_prepare() but before sleep() would be lost
+// and the process could sleep until some unrelated wakeup. Checking
+// p->killed under p->lock, together with the state change, closes that
+// window. Returns -1 if the process has been killed, 0 otherwise.
+// Used by futex_wait(), whose callers do not recheck killed().
+int
+sleep_killable(void)
+{
+  struct proc *p = myproc();
+  int k;
+
+  acquire(&p->lock);
+  if (!p->killed && p->chan != 0) {
+    p->state = SLEEPING;
+    sched();
+  }
+  k = p->killed;
+  if (k) {
+    // kkill() wakes a sleeper without clearing its channel; clear it
+    // so a later futex_wake does not count this process as a waiter.
+    p->chan = 0;
+  }
+  release(&p->lock);
+  return k ? -1 : 0;
+}
+
 // Wake up all processes sleeping on channel chan.
 void
 wakeup(void *chan)

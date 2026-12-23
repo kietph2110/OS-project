@@ -296,6 +296,21 @@ r_mcounteren()
   return x;
 }
 
+// Supervisor Counter Enable: which counters user mode may read.
+static inline void
+w_scounteren(uint64 x)
+{
+  asm volatile("csrw scounteren, %0" : : "r"(x));
+}
+
+static inline uint64
+r_scounteren()
+{
+  uint64 x;
+  asm volatile("csrr %0, scounteren" : "=r"(x));
+  return x;
+}
+
 // machine-mode cycle counter
 static inline uint64
 r_time()

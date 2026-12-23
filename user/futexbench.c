@@ -1,9 +1,12 @@
 #include "kernel/types.h"
+#include "kernel/param.h"
 #include "user/user.h"
 #include "user/usync.h"
 
-// Simple benchmarks for the futex based locks. Times are measured
-// with uptime(), so the unit is a timer tick (about 0.1 s).
+// Simple benchmarks for the futex based locks. Times are read from the
+// RISC-V time counter (rdtime), which runs at 10 MHz on QEMU's virt
+// machine, and printed in microseconds. A timer tick is 0.1 s, which
+// is too coarse for the faster locks.
 
 // usage: futexbench [loops [rounds [runs]]]
 // loops is the number of increments per process in the lock tests,
@@ -21,6 +24,7 @@ static int runs = 5;
 
 struct shared {
   int turn;
+  int go; // start gate for the lock tests
   mutex_t m;
   cond_t c;
   uspinlock_t spin;
@@ -30,15 +34,44 @@ struct shared {
 
 static struct shared *sh;
 
+// Current time in microseconds.
+static uint64
+now_us(void)
+{
+  uint64 t;
+  asm volatile("rdtime %0" : "=r"(t));
+  return t / 10;
+}
+
+// Integer square root, for the standard deviation.
+static uint64
+isqrt(uint64 x)
+{
+  uint64 r = 0, bit = 1UL << 62;
+
+  while (bit > x)
+    bit >>= 2;
+  while (bit) {
+    if (x >= r + bit) {
+      x -= r + bit;
+      r = (r >> 1) + bit;
+    } else {
+      r >>= 1;
+    }
+    bit >>= 2;
+  }
+  return r;
+}
+
 // Two processes pass a turn back and forth. Each side sleeps in
 // futex_wait until the other one hands the turn over.
 static void
 pingpong(void)
 {
-  int pid, t0, t1;
+  int pid;
+  uint64 t0, t1;
 
   sh->turn = 0;
-  t0 = uptime();
 
   pid = fork();
   if (pid < 0) {
@@ -48,6 +81,9 @@ pingpong(void)
 
   int me = pid == 0 ? 1 : 0;
   int other = 1 - me;
+
+  // The parent moves first, so the time starts after fork() here.
+  t0 = now_us();
 
   for (int i = 0; i < rounds; i++) {
     while (__atomic_load_n(&sh->turn, __ATOMIC_ACQUIRE) != me)
@@ -59,14 +95,15 @@ pingpong(void)
   if (pid == 0)
     exit(0);
   wait(0);
-  t1 = uptime();
+  t1 = now_us();
 
   // The child makes the last move, so the turn ends back at 0.
   if (sh->turn != 0) {
     printf("futexbench: pingpong ended with turn %d\n", sh->turn);
     exit(1);
   }
-  printf("pingpong: %d round trips in %d ticks\n", rounds, t1 - t0);
+  printf("pingpong: %d round trips in %d us (%d us each)\n", rounds,
+         (int)(t1 - t0), (int)((t1 - t0) / rounds));
 }
 
 // Same as pingpong(), but the turn is protected by a mutex and each
@@ -74,12 +111,12 @@ pingpong(void)
 static void
 condpingpong(void)
 {
-  int pid, t0, t1;
+  int pid;
+  uint64 t0, t1;
 
   mutex_init(&sh->m);
   cond_init(&sh->c);
   sh->turn = 0;
-  t0 = uptime();
 
   pid = fork();
   if (pid < 0) {
@@ -89,6 +126,7 @@ condpingpong(void)
 
   int me = pid == 0 ? 1 : 0;
 
+  t0 = now_us();
   for (int i = 0; i < rounds; i++) {
     mutex_lock(&sh->m);
     while (sh->turn != me)
@@ -101,13 +139,14 @@ condpingpong(void)
   if (pid == 0)
     exit(0);
   wait(0);
-  t1 = uptime();
+  t1 = now_us();
 
   if (sh->turn != 0) {
     printf("futexbench: cond pingpong ended with turn %d\n", sh->turn);
     exit(1);
   }
-  printf("cond pingpong: %d round trips in %d ticks\n", rounds, t1 - t0);
+  printf("cond pingpong: %d round trips in %d us (%d us each)\n", rounds,
+         (int)(t1 - t0), (int)((t1 - t0) / rounds));
 }
 
 // Like uspin_lock(), but gives up the CPU while the lock is taken.
@@ -143,18 +182,19 @@ unlock(int kind)
 }
 
 // nproc processes each add loops to a shared counter under the lock.
-// Returns the number of ticks it took.
-static int
+// The processes are forked first and wait at a start gate, so the time
+// does not include fork(). Returns the time in microseconds.
+static uint64
 counter(int kind, int nproc)
 {
-  int t0, t1;
+  uint64 t0, t1;
 
   mutex_init(&sh->m);
   uspin_init(&sh->spin);
   sem_init(&sh->sem, 1);
   sh->counter = 0;
+  __atomic_store_n(&sh->go, 0, __ATOMIC_SEQ_CST);
 
-  t0 = uptime();
   for (int i = 0; i < nproc; i++) {
     int pid = fork();
     if (pid < 0) {
@@ -162,6 +202,8 @@ counter(int kind, int nproc)
       exit(1);
     }
     if (pid == 0) {
+      while (__atomic_load_n(&sh->go, __ATOMIC_ACQUIRE) == 0)
+        futex_wait(&sh->go, 0);
       for (int j = 0; j < loops; j++) {
         lock(kind);
         sh->counter++;
@@ -170,9 +212,13 @@ counter(int kind, int nproc)
       exit(0);
     }
   }
+
+  t0 = now_us();
+  __atomic_store_n(&sh->go, 1, __ATOMIC_RELEASE);
+  futex_wake(&sh->go, NPROC);
   for (int i = 0; i < nproc; i++)
     wait(0);
-  t1 = uptime();
+  t1 = now_us();
 
   if (sh->counter != nproc * loops) {
     printf("futexbench: counter is %d, expected %d\n", sh->counter,
@@ -182,27 +228,36 @@ counter(int kind, int nproc)
   return t1 - t0;
 }
 
-// Repeats one lock test and prints the average, shortest and longest
-// time. The average is shown with one decimal.
+#define MAXRUNS 100
+
+// Repeats one lock test and prints the mean, the standard deviation,
+// the shortest and the longest time, in microseconds, and the number
+// of lock/unlock pairs per millisecond (from the mean).
 static void
 measure(char *name, int kind, int nproc)
 {
-  int total = 0, min = 0, max = 0;
+  uint64 t[MAXRUNS], total = 0, min = 0, max = 0, var = 0, mean, sd;
 
   for (int i = 0; i < runs; i++) {
-    int t = counter(kind, nproc);
-    total += t;
-    if (i == 0 || t < min)
-      min = t;
-    if (t > max)
-      max = t;
+    t[i] = counter(kind, nproc);
+    total += t[i];
+    if (i == 0 || t[i] < min)
+      min = t[i];
+    if (t[i] > max)
+      max = t[i];
   }
+  mean = total / runs;
+  for (int i = 0; i < runs; i++) {
+    uint64 d = t[i] > mean ? t[i] - mean : mean - t[i];
+    var += d * d;
+  }
+  // Sample standard deviation (n - 1); 0 when there is a single run.
+  sd = runs > 1 ? isqrt(var / (runs - 1)) : 0;
 
-  // Runs shorter than one tick count as one tick each in the rate.
-  long ops = (long)nproc * loops * runs;
-  int avg = total * 10 / runs;
-  printf("%s nproc=%d ticks=%d.%d min=%d max=%d ops/tick=%ld\n", name, nproc,
-         avg / 10, avg % 10, min, max, ops / (total < runs ? runs : total));
+  uint64 ops = (uint64)nproc * loops;
+  printf("%s nproc=%d mean=%d us sd=%d us min=%d max=%d ops/ms=%d\n", name,
+         nproc, (int)mean, (int)sd, (int)min, (int)max,
+         (int)(ops * 1000 / (mean ? mean : 1)));
 }
 
 static void
@@ -227,8 +282,8 @@ main(int argc, char *argv[])
     rounds = atoi(argv[2]);
   if (argc > 3)
     runs = atoi(argv[3]);
-  if (loops <= 0 || rounds <= 0 || runs <= 0) {
-    printf("usage: futexbench [loops [rounds [runs]]]\n");
+  if (loops <= 0 || rounds <= 0 || runs <= 0 || runs > MAXRUNS) {
+    printf("usage: futexbench [loops [rounds [runs]]], runs <= %d\n", MAXRUNS);
     exit(1);
   }
 

@@ -61,6 +61,10 @@ timerinit()
   // allow supervisor to use stimecmp and time.
   w_mcounteren(r_mcounteren() | 2);
 
+  // allow user programs to read time too (rdtime), so futexbench
+  // can measure with more precision than a timer tick.
+  w_scounteren(r_scounteren() | 2);
+
   // ask for the very first timer interrupt.
   w_stimecmp(r_time() + 1000000);
 }
