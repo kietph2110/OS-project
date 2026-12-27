@@ -207,7 +207,7 @@ dạng, build, `usertests`, `projecttests`, `stress` và `bench` với 1 và 4 C
 
 Chạy `futexbench`, hoặc `futexbench <số vòng tăng> <số lượt ping-pong> <số lần lặp>`,
 ví dụ `futexbench 1000 100 2`. Thời gian đọc từ bộ đếm `time` của RISC-V (10 MHz
-trên QEMU) và in bằng micro giây; mỗi phép đo khóa in trung bình, độ lệch chuẩn,
+trên QEMU) và in bằng micro giây; mỗi phép đo (kể cả ping-pong) in trung bình, độ lệch chuẩn,
 min, max. Thời gian không tính `fork`.
 
 ### 9.2. Kết quả đã đo

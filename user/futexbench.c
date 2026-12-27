@@ -11,7 +11,7 @@
 // usage: futexbench [loops [rounds [runs]]]
 // loops is the number of increments per process in the lock tests,
 // rounds the number of ping-pong round trips and runs the number of
-// times each lock test is repeated.
+// times each test is repeated.
 
 static int loops = 100000;
 static int rounds = 20000;
@@ -65,7 +65,7 @@ isqrt(uint64 x)
 
 // Two processes pass a turn back and forth. Each side sleeps in
 // futex_wait until the other one hands the turn over.
-static void
+static uint64
 pingpong(void)
 {
   int pid;
@@ -102,13 +102,12 @@ pingpong(void)
     printf("futexbench: pingpong ended with turn %d\n", sh->turn);
     exit(1);
   }
-  printf("pingpong: %d round trips in %d us (%d us each)\n", rounds,
-         (int)(t1 - t0), (int)((t1 - t0) / rounds));
+  return t1 - t0;
 }
 
 // Same as pingpong(), but the turn is protected by a mutex and each
 // side waits for it on a condition variable.
-static void
+static uint64
 condpingpong(void)
 {
   int pid;
@@ -145,8 +144,7 @@ condpingpong(void)
     printf("futexbench: cond pingpong ended with turn %d\n", sh->turn);
     exit(1);
   }
-  printf("cond pingpong: %d round trips in %d us (%d us each)\n", rounds,
-         (int)(t1 - t0), (int)((t1 - t0) / rounds));
+  return t1 - t0;
 }
 
 // Like uspin_lock(), but gives up the CPU while the lock is taken.
@@ -230,34 +228,66 @@ counter(int kind, int nproc)
 
 #define MAXRUNS 100
 
-// Repeats one lock test and prints the mean, the standard deviation,
-// the shortest and the longest time, in microseconds, and the number
-// of lock/unlock pairs per millisecond (from the mean).
-static void
-measure(char *name, int kind, int nproc)
+struct stats {
+  uint64 mean, sd, min, max;
+};
+
+// Mean, sample standard deviation, shortest and longest of the first
+// runs entries of t.
+static struct stats
+summarize(uint64 *t)
 {
-  uint64 t[MAXRUNS], total = 0, min = 0, max = 0, var = 0, mean, sd;
+  struct stats s = {0, 0, t[0], t[0]};
+  uint64 total = 0, var = 0;
 
   for (int i = 0; i < runs; i++) {
-    t[i] = counter(kind, nproc);
     total += t[i];
-    if (i == 0 || t[i] < min)
-      min = t[i];
-    if (t[i] > max)
-      max = t[i];
+    if (t[i] < s.min)
+      s.min = t[i];
+    if (t[i] > s.max)
+      s.max = t[i];
   }
-  mean = total / runs;
+  s.mean = total / runs;
   for (int i = 0; i < runs; i++) {
-    uint64 d = t[i] > mean ? t[i] - mean : mean - t[i];
+    uint64 d = t[i] > s.mean ? t[i] - s.mean : s.mean - t[i];
     var += d * d;
   }
   // Sample standard deviation (n - 1); 0 when there is a single run.
-  sd = runs > 1 ? isqrt(var / (runs - 1)) : 0;
+  s.sd = runs > 1 ? isqrt(var / (runs - 1)) : 0;
+  return s;
+}
+
+// Repeats one ping-pong test and prints its statistics in microseconds,
+// and the mean time of one round trip.
+static void
+measure_pingpong(char *name, uint64 (*test)(void))
+{
+  uint64 t[MAXRUNS];
+
+  for (int i = 0; i < runs; i++)
+    t[i] = test();
+  struct stats s = summarize(t);
+
+  printf("%s rounds=%d mean=%d us sd=%d us min=%d max=%d (%d us each)\n", name,
+         rounds, (int)s.mean, (int)s.sd, (int)s.min, (int)s.max,
+         (int)(s.mean / rounds));
+}
+
+// Repeats one lock test and prints its statistics in microseconds, and
+// the number of lock/unlock pairs per millisecond (from the mean).
+static void
+measure(char *name, int kind, int nproc)
+{
+  uint64 t[MAXRUNS];
+
+  for (int i = 0; i < runs; i++)
+    t[i] = counter(kind, nproc);
+  struct stats s = summarize(t);
 
   uint64 ops = (uint64)nproc * loops;
   printf("%s nproc=%d mean=%d us sd=%d us min=%d max=%d ops/ms=%d\n", name,
-         nproc, (int)mean, (int)sd, (int)min, (int)max,
-         (int)(ops * 1000 / (mean ? mean : 1)));
+         nproc, (int)s.mean, (int)s.sd, (int)s.min, (int)s.max,
+         (int)(ops * 1000 / (s.mean ? s.mean : 1)));
 }
 
 static void
@@ -293,8 +323,9 @@ main(int argc, char *argv[])
     exit(1);
   }
 
-  pingpong();
-  condpingpong();
+  printf("ping-pong, %d runs\n", runs);
+  measure_pingpong("pingpong", pingpong);
+  measure_pingpong("cond pingpong", condpingpong);
   locks();
   printf("futexbench: OK\n");
   exit(0);
